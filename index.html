@@ -122,6 +122,8 @@ body.is-closed:not(.is-playing) .palace{background:#020814}
 .hero-venue{font-size:clamp(14px,3.6cqw,19px)}
 .scroll-cue{font-size:11px}
 @media(max-width:650px){.is-final .board-copy{top:14%;height:76%;left:15%;width:70%}.board-copy h1{font-size:15cqw}.invitation-line{font-size:5.2cqw}.board-copy .eyebrow{font-size:clamp(10px,2.8cqw,14px)}.hero-date{font-size:clamp(13px,3.8cqw,16px)}.hero-venue{font-size:clamp(11px,3.6cqw,15px)}.scroll-cue{font-size:10px}}
+.retry-film{left:50%;right:auto;bottom:18%;transform:translateX(-50%);z-index:6;background:#123b78ee;border-color:#a5c6e6}
+.retry-film:hover,.retry-film:focus{transform:translateX(-50%)}
   </style>
   <script src="manifest.js" defer></script>
 </head>
@@ -147,7 +149,7 @@ body.is-closed:not(.is-playing) .palace{background:#020814}
       <div class="side-note right-note" aria-hidden="true">A CELEBRATION OF LOVE</div>
       <div class="film-stage">
         <img class="final-frame" src="assets/images/hero-final-frame.webp" alt="" fetchpriority="high" width="1080" height="1920">
-        <video id="palace-video" muted playsinline preload="none" poster="assets/images/hero-first-frame.webp" aria-label="Royal blue palace gates opening">
+        <video id="palace-video" muted playsinline webkit-playsinline x5-playsinline x-webkit-airplay="deny" preload="auto" poster="assets/images/hero-first-frame.webp" aria-label="Royal blue palace gates opening">
           <source src="assets/videos/sapphire-palace-opening.mp4" type="video/mp4">
         </video>
         <div class="gate-shade" aria-hidden="true"></div>
@@ -172,6 +174,7 @@ body.is-closed:not(.is-playing) .palace{background:#020814}
         </div>
       </div>
       <button class="skip-film" id="skip-film" hidden>Skip animation</button>
+      <button class="skip-film retry-film" id="retry-film" hidden>Tap to replay animation</button>
       <span class="cover-edition" aria-hidden="true">KINGPIN WEDDING COMPANY PRESENTS</span>
     </section>
 
@@ -277,6 +280,9 @@ window.SAPPHIRE_CONFIG = {
   const $ = s => document.querySelector(s);
   const $$ = s => [...document.querySelectorAll(s)];
   const video = $('#palace-video');
+  video.muted = true; video.defaultMuted = true;
+  video.setAttribute('playsinline', ''); video.setAttribute('webkit-playsinline', '');
+  video.setAttribute('x5-playsinline', ''); video.setAttribute('x-webkit-airplay', 'deny');
   video.playbackRate = 2.8;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const audio = $('#wedding-song');
@@ -318,7 +324,7 @@ window.SAPPHIRE_CONFIG = {
     if (opened) return;
     opened = true; opening = false;
     clearTimeout(playbackTimeout); video.pause(); video.style.opacity = '0';
-    $('#gate-copy').hidden = true; $('#skip-film').hidden = true;
+    $('#gate-copy').hidden = true; $('#skip-film').hidden = true; $('#retry-film').hidden = true;
     $('#board-copy').hidden = false; $('#invitation-content').hidden = false;
     $('#navigation').hidden = false;
     document.body.classList.remove('is-closed', 'is-playing');
@@ -328,17 +334,29 @@ window.SAPPHIRE_CONFIG = {
     $('#board-copy h1').tabIndex = -1;
     $('#board-copy h1').focus({ preventScroll: true });
   }
-  async function openInvitation() {
+  function showRetry() {
+    if (opened) return;
+    opening = false;
+    $('#retry-film').hidden = false;
+  }
+  function openInvitation() {
     if (opened || opening) return;
     opening = true; $('#open-invitation').disabled = true;
+    $('#retry-film').hidden = true;
     document.body.classList.add('is-playing');
     $('#skip-film').hidden = false;
-    if (config.musicUrl) audio.play().catch(() => updateMusic());
     if (reduced.matches || video.error) return finishOpening();
-    playbackTimeout = setTimeout(finishOpening, 9000);
+    video.muted = true; video.defaultMuted = true;
     video.playbackRate = 2.8;
-    try { video.currentTime = 0; await video.play(); if (!opened) $('#skip-film').focus({ preventScroll: true }); }
-    catch { finishOpening(); }
+    playbackTimeout = setTimeout(finishOpening, 9000);
+    try { video.currentTime = 0; } catch { /* metadata not ready yet */ }
+    // play() is called synchronously inside the tap, as mobile browsers require.
+    const attempt = video.play();
+    if (attempt && typeof attempt.then === 'function') {
+      attempt.then(() => { if (!opened) $('#skip-film').focus({ preventScroll: true }); })
+             .catch(() => { if (!opened) showRetry(); });
+    }
+    if (config.musicUrl && audio.paused) audio.play().catch(() => updateMusic());
   }
   function updateMusic() {
     const playing = !audio.paused;
@@ -449,8 +467,9 @@ window.SAPPHIRE_CONFIG = {
   }
   $('#open-invitation').addEventListener('click', openInvitation);
   $('#skip-film').addEventListener('click', finishOpening);
+  $('#retry-film').addEventListener('click', () => { $('#retry-film').hidden = true; openInvitation(); });
   video.addEventListener('ended', finishOpening);
-  video.addEventListener('error', () => { if (opening) finishOpening(); });
+  video.addEventListener('error', () => { if (opening && !opened) showRetry(); });
   $('.skip-link').addEventListener('click', finishOpening);
   $('#music-control').addEventListener('click', () => { if (audio.paused) audio.play().catch(() => { $('#music-control').setAttribute('aria-label', 'Music unavailable. Try again'); }); else audio.pause(); });
   audio.addEventListener('play', updateMusic); audio.addEventListener('pause', updateMusic); audio.addEventListener('error', updateMusic);
